@@ -2,6 +2,8 @@
 /build/
 /dist/
 /models/
+/.local-runtime/
+*.dll
 __pycache__/
 .pytest_cache/
 .ruff_cache/

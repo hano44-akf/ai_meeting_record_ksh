@@ -1,6 +1,7 @@
 """Offline speech recognition worker. Each committed clip is retryable."""
 
 import os
+import sys
 import time
 import wave
 from pathlib import Path
@@ -19,6 +20,49 @@ def ready(model):
     return bool(model) and all(
         (Path(model) / filename).is_file() for filename in REQUIRED
     )
+
+
+TURBO = "large-v3-turbo"
+_DLL_HANDLES = []
+
+
+def model_path(settings, root, device, mode):
+    if settings["model"]:
+        return Path(settings["model"])
+    preferred = (
+        (TURBO, "small", "tiny")
+        if device in ("auto", "cuda") or mode in ("standard", "accurate")
+        else ("small", TURBO, "tiny")
+    )
+    return next((root / name for name in preferred if ready(root / name)), None)
+
+
+def enable_local_cuda(root):
+    # These directories are populated by the separate NVIDIA runtime setup.
+    if sys.platform != "win32":
+        return
+    folders = [root / name / "bin" for name in ("cublas", "cudnn")]
+    existing = [str(path.resolve()) for path in folders if path.is_dir()]
+    if existing:
+        _DLL_HANDLES.extend(os.add_dll_directory(path) for path in existing)
+        os.environ["PATH"] = os.pathsep.join([*existing, os.environ.get("PATH", "")])
+
+
+def open_model(whisper, path, device):
+    import numpy as np
+
+    precision = "int8_float16" if device == "cuda" else "int8"
+    model = whisper(
+        str(path.resolve()),
+        device=device,
+        compute_type=precision,
+        local_files_only=True,
+        cpu_threads=min(4, os.cpu_count() or 1),
+    )
+    model.encode(
+        np.zeros((model.feature_extractor.mel_filters.shape[0], 3000), dtype=np.float32)
+    )
+    return model, precision
 
 
 def read_pcm(path):
@@ -106,29 +150,43 @@ def run(folder, settings, mode):
         HF_HUB_DISABLE_IMPLICIT_TOKEN="1",
         DO_NOT_TRACK="1",
     )
+    frozen = getattr(sys, "frozen", False)
+    app = (
+        Path(sys.executable).parent
+        if frozen
+        else Path(__file__).resolve().parent.parent
+    )
+    root = app / "models"
+    enable_local_cuda(app / ("runtime" if frozen else ".local-runtime") / "nvidia")
+
     from faster_whisper import WhisperModel
 
-    path = Path(settings["model"]).resolve()
+    requested = settings["device"]
+    device = requested
+    fallback = False
+    if requested == "auto":
+        import ctranslate2
+
+        try:
+            device = "cuda" if ctranslate2.get_cuda_device_count() else "cpu"
+        except (OSError, RuntimeError):
+            device = "cpu"
+    path = model_path(settings, root, device, mode)
     if not ready(path):
         raise ValueError("Whisper 모델 폴더에 필요한 파일이 없습니다.")
-    device = settings["device"]
-    precision = "int8_float16" if device == "cuda" else "int8"
-    model = WhisperModel(
-        str(path),
-        device=device,
-        compute_type=precision,
-        local_files_only=True,
-        cpu_threads=min(4, os.cpu_count() or 1),
-    )
-    # Preflight any lazily loaded CUDA dependencies before announcing readiness.
-    import numpy as np
-
-    model.encode(
-        np.zeros((model.feature_extractor.mel_filters.shape[0], 3000), dtype=np.float32)
-    )
+    try:
+        model, precision = open_model(WhisperModel, path, device)
+    except (OSError, RuntimeError, ValueError):
+        if requested != "auto" or device != "cuda":
+            raise
+        device, fallback = "cpu", True
+        path = model_path(settings, root, device, mode)
+        model, precision = open_model(WhisperModel, path, device)
     yield {
         "kind": "ready",
-        "backend": f"faster-whisper · {path.name} · {device}/{precision}",
+        "model": path.name,
+        "backend": f"faster-whisper · {path.name} · {device}/{precision}"
+        + (" · GPU 시작 실패로 CPU 사용" if fallback else ""),
     }
     while True:
         with connect(folder) as db:

@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 DEFAULTS = {
     "model": "",
-    "device": "cpu",
+    "device": "auto",
     "language": "ko",
     "personal": True,
     "cooldown": 10,
@@ -105,12 +105,16 @@ class Settings(QDialog):
             form.addRow(label, row)
 
         ai = tab("음성 인식")
-        path(ai, "model", "Whisper 모델 폴더", True)
+        path(ai, "model", "모델 폴더 (비워 두면 자동)", True)
         combo(
             ai,
             "device",
             "연산 장치",
-            [("CPU · int8", "cpu"), ("NVIDIA CUDA · int8_float16", "cuda")],
+            [
+                ("자동 · GPU 우선", "auto"),
+                ("CPU · int8", "cpu"),
+                ("NVIDIA CUDA · int8_float16", "cuda"),
+            ],
         )
         combo(
             ai,

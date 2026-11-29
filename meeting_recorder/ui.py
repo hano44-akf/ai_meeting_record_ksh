@@ -38,7 +38,7 @@ from . import __version__, storage
 from .audio import Recorder, available
 from .keywords import update_alerts
 from .settings import DEFAULTS, Settings, choose
-from .stt import ready
+from .stt import TURBO, model_path, ready
 from .visual import Visuals
 
 TRACK_NAMES = {"mic": "마이크", "output": "PC 소리"}
@@ -70,17 +70,6 @@ class Window(QMainWindow):
             if getattr(sys, "frozen", False)
             else Path(__file__).resolve().parent.parent
         )
-        if not self.saved["model"]:
-            preferred = (
-                ("large-v3-turbo", "small", "tiny")
-                if self.saved["device"] == "cuda"
-                else ("small", "large-v3-turbo", "tiny")
-            )
-            for name in preferred:
-                candidate = self.base / "models" / name
-                if ready(candidate):
-                    self.saved["model"] = str(candidate)
-                    break
         self.recorder = self.folder = self.worker = None
         self.busy = self.paused = self.started = False
         self.displayed_alerts = set()
@@ -316,7 +305,7 @@ class Window(QMainWindow):
         )
         self.recorder = Recorder(self.folder, selected, self.audio_event.emit)
         self.recorder.thread.start()
-        if ready(self.saved["model"]):
+        if self.has_model("live"):
             self.launch("live")
         self.controls()
 
@@ -369,6 +358,11 @@ class Window(QMainWindow):
                 )
             self.controls()
 
+    def has_model(self, mode):
+        return ready(
+            model_path(self.saved, self.base / "models", self.saved["device"], mode)
+        )
+
     def launch(self, mode):
         token = uuid.uuid4().hex
         self.work_config = self.folder / ("worker-" + token + ".json")
@@ -379,7 +373,7 @@ class Window(QMainWindow):
         except OSError as exc:
             self.backend.setText(f"처리를 시작하지 못했습니다. {exc}")
             return
-        self.work_mode, self.worker_error = mode, False
+        self.work_mode, self.worker_error, self.worker_model = mode, False, None
         self.backend.setText(
             "화자 모델 실행 준비 중…" if mode == "diar" else "자막 모델 불러오는 중…"
         )
@@ -415,6 +409,7 @@ class Window(QMainWindow):
                 self.events_offset += len(raw)
                 event = json.loads(raw)
                 if event["kind"] == "ready":
+                    self.worker_model = event.get("model")
                     self.backend.setText(event["backend"])
                 elif event["kind"] == "progress" and self.recorder:
                     lag = max(0, self.recorder.elapsed() - event["start"])
@@ -445,9 +440,16 @@ class Window(QMainWindow):
             )
         if code == 0:
             profile = self.saved["profile"]
-            if self.work_mode == "live" and profile in ("standard", "accurate"):
+            use_turbo_for_final = (
+                not self.saved["model"]
+                and self.worker_model != TURBO
+                and ready(self.base / "models" / TURBO)
+            )
+            if self.work_mode == "live" and (
+                use_turbo_for_final or profile in ("standard", "accurate")
+            ):
                 self.status.setText("종료 후 자막 검토 중…")
-                self.launch(profile)
+                self.launch("accurate" if use_turbo_for_final else profile)
             else:
                 self.status.setText("처리 완료 · 내보내기를 선택하세요.")
         self.refresh_rows()
@@ -456,7 +458,7 @@ class Window(QMainWindow):
     def manual_worker(self, mode):
         if not self.folder or self.recorder or self.worker:
             return
-        if mode != "diar" and not ready(self.saved["model"]):
+        if mode != "diar" and not self.has_model(mode):
             self.backend.setText("설정에서 Whisper 모델 폴더를 선택하세요.")
             return
         self.launch(mode)
