@@ -34,6 +34,7 @@ DEFAULTS = {
     "diar_exe": "",
     "diar_model": "",
     "diar_after": True,
+    "diar_live": True,
     "profile": "low",
     "scope": "monitor",
     "terms": [
@@ -143,6 +144,10 @@ class Settings(QDialog):
         diar_after.setChecked(saved["diar_after"])
         self.fields["diar_after"] = diar_after.isChecked
         ai.addRow(diar_after)
+        diar_live = QCheckBox("녹음 중 임시 화자 번호 표시")
+        diar_live.setChecked(saved["diar_live"])
+        self.fields["diar_live"] = diar_live.isChecked
+        ai.addRow(diar_live)
 
         words = tab("전문용어와 키워드")
         for key, label, lines in (

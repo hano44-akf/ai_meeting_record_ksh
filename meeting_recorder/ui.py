@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from . import __version__, storage
 from .audio import Recorder, available
 from .keywords import update_alerts
+from .live_speakers import current_label, dll_path, index_turns
 from .settings import DEFAULTS, Settings, choose
 from .stt import TURBO, model_path, ready
 from .visual import Visuals
@@ -70,7 +71,7 @@ class Window(QMainWindow):
             if getattr(sys, "frozen", False)
             else Path(__file__).resolve().parent.parent
         )
-        self.recorder = self.folder = self.worker = None
+        self.recorder = self.folder = self.worker = self.live_worker = None
         self.busy = self.paused = self.started = False
         self.displayed_alerts = set()
         self.last_rows = None
@@ -189,6 +190,8 @@ class Window(QMainWindow):
         self.backend = QLabel("자막 모델 미지정", wordWrap=True)
         outer.addWidget(self.status)
         outer.addWidget(self.backend)
+        self.live_status = QLabel("실시간 화자 구분 대기", wordWrap=True)
+        outer.addWidget(self.live_status)
 
     @staticmethod
     def table_with(headers, stretch):
@@ -264,7 +267,12 @@ class Window(QMainWindow):
 
     def controls(self):
         active = self.recorder is not None
-        blocked = active or self.worker is not None or self.busy
+        blocked = (
+            active
+            or self.worker is not None
+            or self.live_worker is not None
+            or self.busy
+        )
         for element in (
             self.start_button,
             self.settings_button,
@@ -314,6 +322,19 @@ class Window(QMainWindow):
         self.recorder.thread.start()
         if self.has_model("live"):
             self.launch("live")
+        tracks = [
+            track for track in selected if track != "mic" or not self.saved["personal"]
+        ]
+        if not self.saved["diar_live"] or not tracks:
+            self.live_status.setText(
+                "실시간 화자 구분 꺼짐" if tracks else "개인 마이크 · 나"
+            )
+        elif self.has_diar() and dll_path(self.saved["diar_exe"]).is_file():
+            self.launch_live_speakers(tracks)
+        else:
+            self.live_status.setText(
+                "실시간 화자 구분 · 설정에서 로컬 Nemotron 모델과 NeMo Speech 선택"
+            )
         self.controls()
 
     def pause(self):
@@ -364,6 +385,72 @@ class Window(QMainWindow):
                     else "녹음 종료 · 내보내기를 선택하세요."
                 )
             self.controls()
+
+    def launch_live_speakers(self, tracks):
+        self.live_config = self.folder / "worker-diar-live.json"
+        self.live_events = self.folder / "worker-diar-live.jsonl"
+        try:
+            self.live_config.write_text(
+                json.dumps({**self.saved, "live_tracks": tracks}), encoding="utf-8"
+            )
+        except OSError as exc:
+            self.live_status.setText(f"실시간 화자 구분을 시작하지 못했습니다. {exc}")
+            return
+        self.live_status.setText("실시간 화자 모델 불러오는 중…")
+        self.live_worker = QProcess(self)
+        self.live_worker.finished.connect(self.live_finished)
+        self.live_worker.errorOccurred.connect(self.live_process_error)
+        args = [] if getattr(sys, "frozen", False) else [str(self.base / "main.py")]
+        self.live_worker.start(
+            sys.executable,
+            [
+                *args,
+                "--worker",
+                "diar-live",
+                str(self.folder),
+                str(self.live_config),
+                str(self.live_events),
+            ],
+        )
+
+    def poll_live_status(self):
+        try:
+            lines = self.live_events.read_text(encoding="utf-8").splitlines()
+            if lines:
+                event = json.loads(lines[-1])
+                if event["kind"] == "ready":
+                    self.live_status.setText(event["backend"])
+                elif event["kind"] == "error":
+                    self.live_status.setText(
+                        "실시간 화자 구분 실패 · " + event["message"]
+                    )
+        except (OSError, ValueError):
+            pass
+
+    def live_process_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.live_finished(1)
+
+    def live_finished(self, code, *_):
+        self.poll_live_status()
+        if code == 0:
+            self.live_status.setText(
+                "실시간 화자 구분 종료 · 최종 화자 번호와 다를 수 있습니다."
+            )
+        elif "실패" not in self.live_status.text():
+            self.live_status.setText(
+                "실시간 화자 구분 실패 · 녹음과 자막은 계속 처리합니다."
+            )
+        process, self.live_worker = self.live_worker, None
+        if process:
+            process.deleteLater()
+        for path in (self.live_config, self.live_events):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        self.refresh_rows()
+        self.controls()
 
     def refresh_final(self, *_):
         if not self.folder or self.recorder or self.worker:
@@ -526,20 +613,50 @@ class Window(QMainWindow):
         try:
             with storage.connect(self.folder) as db:
                 rows = db.execute(
-                    "SELECT id,start,speaker,text,edited,reviewed FROM captions ORDER BY start,id"
+                    "SELECT id,track,start,end,speaker,speaker_confirmed,text,edited,reviewed FROM captions ORDER BY start,id"
                 ).fetchall()
+                turns = {}
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='live_speaker_turns'"
+                ).fetchone():
+                    for track, start, end, identity in db.execute(
+                        "SELECT * FROM live_speaker_turns ORDER BY start"
+                    ):
+                        turns.setdefault(track, []).append((start, end, identity))
+                turns = index_turns(turns)
+                rows = [dict(row) for row in rows]
+                for row in rows:
+                    row["speaker"] = current_label(
+                        turns,
+                        row["track"],
+                        row["start"],
+                        row["end"],
+                        row["speaker"],
+                        row["speaker_confirmed"],
+                    )
                 alerts = db.execute("""
-                    SELECT a.*,u.start,u.speaker FROM alerts a JOIN captions u ON a.caption=u.id
+                    SELECT a.*,u.start,u.end,u.track,u.speaker,u.speaker_confirmed
+                    FROM alerts a JOIN captions u ON a.caption=u.id
                     ORDER BY u.start DESC
                 """).fetchall()
+                alerts = [dict(row) for row in alerts]
+                for row in alerts:
+                    row["speaker"] = current_label(
+                        turns,
+                        row["track"],
+                        row["start"],
+                        row["end"],
+                        row["speaker"],
+                        row["speaker_confirmed"],
+                    )
         except sqlite3.Error as exc:
             self.backend.setText(f"자막을 읽지 못했습니다. {exc}")
             return
         query = self.search.text().strip().casefold()
         signature = (
             query,
-            [tuple(row) for row in rows],
-            [tuple(row) for row in alerts],
+            [tuple(row.values()) for row in rows],
+            [tuple(row.values()) for row in alerts],
         )
         if signature == self.last_rows:
             return
@@ -604,7 +721,8 @@ class Window(QMainWindow):
         dialog.resize(500, 250)
         form = QFormLayout(dialog)
         text = QPlainTextEdit(self.table.item(index, 2).text())
-        speaker = QLineEdit(self.table.item(index, 1).text())
+        displayed = self.table.item(index, 1).text()
+        speaker = QLineEdit(displayed)
         form.addRow("화자", speaker)
         form.addRow("내용", text)
         buttons = QDialogButtonBox(
@@ -617,6 +735,10 @@ class Window(QMainWindow):
         if dialog.exec():
             name = speaker.text().strip() or "화자 미확정"
             with storage.connect(self.folder) as db:
+                if name == displayed:
+                    name = db.execute(
+                        "SELECT speaker FROM captions WHERE id=?", (uid,)
+                    ).fetchone()[0]
                 db.execute(
                     "UPDATE captions SET text=?,speaker=?,edited=1,"
                     "speaker_confirmed=CASE WHEN speaker<>? THEN 1 ELSE speaker_confirmed END WHERE id=?",
@@ -684,7 +806,9 @@ class Window(QMainWindow):
             self.clock.setText(storage.stamp(self.recorder.elapsed()))
         try:
             self.read_events()
-            if self.recorder or self.worker:
+            if self.live_worker:
+                self.poll_live_status()
+            if self.recorder or self.worker or self.live_worker:
                 self.refresh_rows()
         except (OSError, ValueError) as exc:
             self.backend.setText(f"처리 상태 읽기 실패 · {exc}")
@@ -697,7 +821,7 @@ class Window(QMainWindow):
             ):
                 self.stop()
             event.ignore()
-        elif self.worker or self.busy:
+        elif self.worker or self.live_worker or self.busy:
             self.status.setText("작업이 끝난 후 창을 닫을 수 있습니다.")
             event.ignore()
         else:

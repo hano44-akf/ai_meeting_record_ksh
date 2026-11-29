@@ -23,9 +23,15 @@ def main():
                         + "\n"
                     )
                 else:
-                    from meeting_recorder.stt import run
+                    if mode == "diar-live":
+                        from meeting_recorder.live_speakers import run
 
-                    for event in run(Path(folder), settings, mode):
+                        events_iter = run(Path(folder), settings)
+                    else:
+                        from meeting_recorder.stt import run
+
+                        events_iter = run(Path(folder), settings, mode)
+                    for event in events_iter:
                         log.write(json.dumps(event) + "\n")
                         log.flush()
             except Exception as exc:
