@@ -11,6 +11,21 @@ from .storage import connect, export_track, tracks
 from .transcript import ensure_speaker_tables
 
 
+def diarization_paths(base, settings):
+    """Resolve saved paths, then the known portable layout."""
+    portable = {
+        "diar_exe": base / "runtime" / "nemo" / "bin" / "nemo-speech.exe",
+        "diar_model": base / "models" / "nemotron" / "Nemotron-3-Diarization.q8_0.gguf",
+    }
+    result = {}
+    for key, bundled in portable.items():
+        custom = settings.get(key)
+        result[key] = (
+            str(Path(custom)) if custom and Path(custom).is_file() else str(bundled)
+        )
+    return result
+
+
 def parse_rttm(text):
     turns = []
     for line in text.splitlines():

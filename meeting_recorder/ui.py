@@ -39,6 +39,7 @@ from .audio import Recorder, available
 from .keywords import update_alerts
 from .live_speakers import current_label, dll_path, index_turns
 from .settings import DEFAULTS, Settings, choose
+from .speakers import diarization_paths
 from .stt import TURBO, model_path, ready
 from .visual import Visuals
 
@@ -329,7 +330,7 @@ class Window(QMainWindow):
             self.live_status.setText(
                 "실시간 화자 구분 꺼짐" if tracks else "개인 마이크 · 나"
             )
-        elif self.has_diar() and dll_path(self.saved["diar_exe"]).is_file():
+        elif self.has_diar() and dll_path(self.diar_settings()["diar_exe"]).is_file():
             self.launch_live_speakers(tracks)
         else:
             self.live_status.setText(
@@ -391,7 +392,10 @@ class Window(QMainWindow):
         self.live_events = self.folder / "worker-diar-live.jsonl"
         try:
             self.live_config.write_text(
-                json.dumps({**self.saved, "live_tracks": tracks}), encoding="utf-8"
+                json.dumps(
+                    {**self.saved, **self.diar_settings(), "live_tracks": tracks}
+                ),
+                encoding="utf-8",
             )
         except OSError as exc:
             self.live_status.setText(f"실시간 화자 구분을 시작하지 못했습니다. {exc}")
@@ -460,8 +464,11 @@ class Window(QMainWindow):
         except (OSError, sqlite3.Error) as exc:
             self.status.setText(f"최종 회의록 미리 보기를 열지 못했습니다. {exc}")
 
+    def diar_settings(self):
+        return diarization_paths(self.base, self.saved)
+
     def has_diar(self):
-        exe, model = (Path(self.saved[key]) for key in ("diar_exe", "diar_model"))
+        exe, model = (Path(value) for value in self.diar_settings().values())
         return exe.is_file() and model.is_file() and model.suffix.lower() == ".gguf"
 
     def has_model(self, mode):
@@ -475,7 +482,10 @@ class Window(QMainWindow):
         self.work_events = self.folder / ("worker-" + token + ".jsonl")
         self.events_offset = 0
         try:
-            self.work_config.write_text(json.dumps(self.saved), encoding="utf-8")
+            config = (
+                {**self.saved, **self.diar_settings()} if mode == "diar" else self.saved
+            )
+            self.work_config.write_text(json.dumps(config), encoding="utf-8")
         except OSError as exc:
             self.backend.setText(f"처리를 시작하지 못했습니다. {exc}")
             return
