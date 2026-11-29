@@ -154,7 +154,13 @@ class Window(QMainWindow):
         self.table.doubleClicked.connect(self.edit)
         self.alerts = self.table_with(["시각", "키워드", "화자", "상태"], 1)
         self.tabs.addTab(self.table, "자막")
+        self.final_preview = QPlainTextEdit(readOnly=True)
+        self.final_preview.setPlaceholderText(
+            "녹음 종료 후 문장·쉼·화자에 맞춰 정리된 회의록이 표시됩니다."
+        )
         self.tabs.addTab(self.alerts, "키워드 이력")
+        self.tabs.addTab(self.final_preview, "최종 회의록")
+        self.tabs.currentChanged.connect(self.refresh_final)
         row = QHBoxLayout()
         outer.addLayout(row)
         self.retry_button = self.button(
@@ -296,6 +302,7 @@ class Window(QMainWindow):
             self.status.setText(f"회의 폴더를 준비하지 못했습니다. {exc}")
             return
         self.displayed_alerts.clear()
+        self.final_preview.clear()
         self.last_rows = None
         self.paused = self.started = False
         self.pause_button.setText("일시정지")
@@ -357,6 +364,18 @@ class Window(QMainWindow):
                     else "녹음 종료 · 내보내기를 선택하세요."
                 )
             self.controls()
+
+    def refresh_final(self, *_):
+        if not self.folder or self.recorder or self.worker:
+            return
+        try:
+            self.final_preview.setPlainText(storage.transcript_text(self.folder))
+        except (OSError, sqlite3.Error) as exc:
+            self.status.setText(f"최종 회의록 미리 보기를 열지 못했습니다. {exc}")
+
+    def has_diar(self):
+        exe, model = (Path(self.saved[key]) for key in ("diar_exe", "diar_model"))
+        return exe.is_file() and model.is_file() and model.suffix.lower() == ".gguf"
 
     def has_model(self, mode):
         return ready(
@@ -450,13 +469,26 @@ class Window(QMainWindow):
             ):
                 self.status.setText("종료 후 자막 검토 중…")
                 self.launch("accurate" if use_turbo_for_final else profile)
+            elif (
+                self.work_mode in ("live", "standard", "accurate")
+                and self.saved["diar_after"]
+                and self.has_diar()
+            ):
+                self.status.setText("종료 후 화자를 구분하는 중…")
+                self.launch("diar")
             else:
                 self.status.setText("처리 완료 · 내보내기를 선택하세요.")
         self.refresh_rows()
+        self.refresh_final()
         self.controls()
 
     def manual_worker(self, mode):
         if not self.folder or self.recorder or self.worker:
+            return
+        if mode == "diar" and not self.has_diar():
+            self.backend.setText(
+                "설정에서 NeMo Speech 실행 파일과 화자 구분용 GGUF를 선택하세요."
+            )
             return
         if mode != "diar" and not self.has_model(mode):
             self.backend.setText("설정에서 Whisper 모델 폴더를 선택하세요.")
@@ -485,6 +517,7 @@ class Window(QMainWindow):
         self.status.setText(f"회의 열림 · {folder.name}")
         self.last_rows = None
         self.refresh_rows()
+        self.refresh_final()
         self.controls()
 
     def refresh_rows(self):

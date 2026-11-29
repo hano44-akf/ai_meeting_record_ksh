@@ -212,3 +212,57 @@ def test_model_selection_prefers_cuda_turbo_and_keeps_turbo_for_cpu_review(tmp_p
     assert stt.model_path(auto, tmp_path, "cpu", "accurate").name == "large-v3-turbo"
     small = tmp_path / "small"
     assert stt.model_path({"model": str(small)}, tmp_path, "cuda", "accurate") == small
+
+
+def test_final_transcript_groups_words_across_clips_and_splits_speakers(tmp_path):
+    from meeting_recorder.transcript import caption_blocks
+
+    folder = storage.create(tmp_path, False)
+    clips = {"id": "one", "track": "output"}
+    with storage.connect(folder) as db:
+        for uid, words in [
+            ("one", [[0.0, 0.3, "오늘"], [0.4, 0.7, " 안건은"]]),
+            ("two", [[0.85, 1.15, " 안전입니다."], [1.2, 1.4, " 동의합니다."]]),
+        ]:
+            storage.save_caption(
+                db,
+                uid,
+                clips,
+                words[0][0],
+                words[-1][1],
+                "미정",
+                "".join(w[2] for w in words).strip(),
+                words,
+                0,
+                1,
+            )
+        assign(db, "output", [(0, 1.16, "1"), (1.16, 1.42, "2")])
+        assert list(caption_blocks(db)) == [
+            (0.0, "최종 화자 1", "오늘 안건은 안전입니다."),
+            (1.2, "최종 화자 2", "동의합니다."),
+        ]
+        db.execute("UPDATE captions SET text='사용자 수정.',edited=1 WHERE id='two'")
+        assert list(caption_blocks(db))[-1][2] == "사용자 수정."
+
+
+def test_final_transcript_splits_at_plausible_pause_without_diarization(tmp_path):
+    from meeting_recorder.transcript import caption_blocks
+
+    folder = storage.create(tmp_path, True)
+    with storage.connect(folder) as db:
+        storage.save_caption(
+            db,
+            "one",
+            {"id": "one", "track": "mic"},
+            0,
+            2,
+            "나",
+            "첫 발언 다음 발언",
+            [[0, 0.2, "첫 발언"], [1.5, 2, " 다음 발언"]],
+            0,
+            1,
+        )
+        assert list(caption_blocks(db)) == [
+            (0, "나", "첫 발언"),
+            (1.5, "나", "다음 발언"),
+        ]
