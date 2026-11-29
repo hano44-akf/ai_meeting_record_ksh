@@ -1,3 +1,39 @@
 # AI Meeting Recorder
 
-Windows 오프라인 회의 기록 도구입니다.
+한국어 Windows 11 오프라인 회의 기록 도구입니다. 마이크와 PC 출력을 따로 저장하고, 준비된 로컬 Whisper 모델을 연결하면 자막과 키워드 알림을 표시합니다.
+
+## 설치 및 실행
+
+1. Windows x64 패키지 압축을 풉니다. **Install.cmd**를 실행하거나, 풀어 놓은 폴더의 **AI-Meeting-Recorder.exe**를 바로 실행합니다. 실행 파일과 `_internal` 폴더를 함께 보관하세요.
+2. 녹음을 시작하기 전에 참여자에게 알려 주세요. 마이크와 PC 소리 중 하나 또는 둘을 선택합니다. PC 소리를 선택하면 해당 장치의 다른 프로그램 소리도 녹음됩니다.
+3. **녹음 시작**을 누릅니다. **화면 캡처** 또는 앱 창의 **Ctrl+Shift+S**로 필요할 때 화면을 저장합니다.
+4. **녹음 종료** 후 아래에서 **WAV만 / TXT만 / TXT + WAV**를 선택하고 **파일 내보내기**를 누릅니다. 모델이 없으면 WAV만 저장할 수 있습니다. **폴더 열기**에서 결과를 확인합니다.
+
+기본 저장 위치는 사용자 홈 아래의 `AI-Meeting-Recordings`입니다. 녹음이 중단되면 **기존 회의 열기**에서 회의 폴더를 선택하세요. 저장이 끝난 분할 음성은 원음 복구와 재분석을 위해 보관됩니다. 파일을 내보낸 뒤 원음을 보존할 필요가 없으면 해당 회의 폴더의 보관 여부를 직접 결정하세요.
+
+## 오프라인 자막과 화자 분석
+
+모델은 별도로 준비합니다. 인터넷이 되는 Windows PC의 소스 폴더에서 Python 3.12 환경을 준비한 뒤 다음을 실행합니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
+.venv\Scripts\python.exe scripts/prepare_model.py large-v3-turbo
+```
+
+가볍게 시험하려면 `large-v3-turbo`를 `tiny`로 바꿉니다. 출력된 모델 폴더를 대상 PC에 복사한 다음 **설정 → 음성 인식 → Whisper 모델 폴더**에서 선택하세요. 실행 중 인터넷 연결이나 계정은 필요하지 않습니다. CUDA 모드에서 라이브러리 오류가 발생하면 CPU 모드로 바꿔 다시 시도하세요. CPU 성능에 따라 실시간 자막이 늦을 수 있습니다.
+
+자막을 얻지 못한 회의는 **기존 회의 열기 → 자막 재처리**로 다시 인식할 수 있습니다. 수동으로 수정한 발언은 재처리 후에도 보존됩니다. 한국어 중심, 영어 중심, 구간별 언어 감지 중 선택할 수 있습니다.
+
+종료 후 화자 분석은 [NVIDIA NeMo Speech](https://github.com/NVIDIA/NeMo-Speech.cpp/blob/main/docs/cli.md#diarize-audio)의 Windows 실행 파일과 로컬 Nemotron GGUF를 준비해 설정하면 시험할 수 있는 별도 기능입니다. 실제 모델을 연결한 대상 PC 검증은 남아 있습니다.
+
+## 진단과 개발
+
+배포 폴더의 **Diagnose.cmd**를 실행하면 사용자 홈에 진단 JSON을 작성해 엽니다. 진단 파일은 기술 정보와 오디오 장치 수만 모으며 회의 폴더를 읽지 않습니다.
+
+```powershell
+.venv\Scripts\python.exe main.py
+.venv\Scripts\python.exe -m pytest -q
+powershell -ExecutionPolicy Bypass -File scripts/build.ps1
+```
+
+상세 범위는 [개발 상태](./DEVELOPMENT_STATUS.md), 알려진 한계는 [KNOWN_ISSUES.md](./KNOWN_ISSUES.md)를 참고하세요.

@@ -1,0 +1,107 @@
+"""Offline Nemotron diarization and time-overlap speaker assignment."""
+
+import subprocess
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+
+from .storage import connect, export_track, tracks
+
+
+def parse_rttm(text):
+    turns = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 8 and parts[0] == "SPEAKER":
+            start, length = float(parts[3]), float(parts[4])
+            if length > 0:
+                turns.append((start, start + length, parts[7].removeprefix("speaker_")))
+    return sorted(turns)
+
+
+def assign(db, track, turns):
+    captions = db.execute("SELECT * FROM captions WHERE track=?", (track,)).fetchall()
+    labels, identities = {}, {}
+    finals_to_names, names_to_finals = defaultdict(set), defaultdict(set)
+    for row in captions:
+        scores = defaultdict(float)
+        length = row["end"] - row["start"]
+        for start, end, speaker in turns:
+            if start >= row["end"]:
+                break
+            overlap = min(row["end"], end) - max(row["start"], start)
+            if overlap > 0:
+                scores[speaker] += overlap
+        contenders = {
+            speaker
+            for speaker, score in scores.items()
+            if score >= max(0.12, length * 0.15)
+        }
+        if not contenders:
+            continue
+        uid = row["id"]
+        best = max(scores, key=scores.__getitem__)
+        identities[uid] = best
+        labels[uid] = (best, len(contenders) > 1)
+        if (
+            row["speaker_confirmed"]
+            and row["speaker"] not in ("나", "화자 미확정")
+            and not row["speaker"].startswith(("최종 화자 ", "중첩", "이름 확인 필요"))
+        ):
+            names_to_finals[row["speaker"]].update(contenders)
+            for contender in contenders:
+                finals_to_names[contender].add(row["speaker"])
+    db.execute(
+        "UPDATE captions SET final_id=NULL,speaker=CASE WHEN speaker_confirmed=0 THEN '화자 미확정' ELSE speaker END WHERE track=?",
+        (track,),
+    )
+    for uid, (best, overlap) in labels.items():
+        names = finals_to_names[best]
+        if overlap:
+            label = "중첩 / 복수 화자"
+        elif len(names) == 1 and len(names_to_finals[next(iter(names))]) == 1:
+            label = next(iter(names))
+        else:
+            label = "이름 확인 필요" if names else f"최종 화자 {best}"
+        db.execute(
+            "UPDATE captions SET final_id=?,speaker=CASE WHEN speaker_confirmed=0 THEN ? ELSE speaker END WHERE id=?",
+            (identities[uid], label, uid),
+        )
+
+
+def run(folder, settings):
+    exe, model = (
+        Path(settings["diar_exe"]).resolve(),
+        Path(settings["diar_model"]).resolve(),
+    )
+    if not exe.is_file() or not model.is_file() or model.suffix.lower() != ".gguf":
+        raise ValueError("NeMo Speech 실행 파일과 로컬 GGUF 모델을 선택하세요.")
+    with connect(folder) as db:
+        personal = db.execute("SELECT personal FROM metadata").fetchone()[0]
+    with tempfile.TemporaryDirectory(dir=folder) as scratch:
+        for track in tracks(folder):
+            if track == "mic" and personal:
+                continue
+            wav = Path(scratch) / (track + ".wav")
+            paths = export_track(folder, track, wav)
+            if paths != [wav]:
+                raise ValueError("분할 WAV는 현재 화자 분석에서 지원하지 않습니다.")
+            rttm = wav.with_suffix(".rttm")
+            subprocess.run(
+                [
+                    str(exe),
+                    "diarize",
+                    str(wav),
+                    "--model",
+                    str(model),
+                    "--format",
+                    "rttm",
+                    "--output",
+                    str(rttm),
+                ],
+                check=True,
+                timeout=3600,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            with connect(folder) as db:
+                assign(db, track, parse_rttm(rttm.read_text(encoding="utf-8")))
