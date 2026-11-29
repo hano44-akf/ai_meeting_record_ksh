@@ -71,7 +71,12 @@ class Window(QMainWindow):
             else Path(__file__).resolve().parent.parent
         )
         if not self.saved["model"]:
-            for name in ("large-v3-turbo", "small", "tiny"):
+            preferred = (
+                ("large-v3-turbo", "small", "tiny")
+                if self.saved["device"] == "cuda"
+                else ("small", "large-v3-turbo", "tiny")
+            )
+            for name in preferred:
                 candidate = self.base / "models" / name
                 if ready(candidate):
                     self.saved["model"] = str(candidate)
@@ -164,7 +169,7 @@ class Window(QMainWindow):
         row = QHBoxLayout()
         outer.addLayout(row)
         self.retry_button = self.button(
-            row, "자막 재처리", lambda: self.manual_worker("retry")
+            row, "자막 다시 인식", lambda: self.manual_worker("accurate")
         )
         self.diar_button = self.button(
             row, "화자 분석", lambda: self.manual_worker("diar")

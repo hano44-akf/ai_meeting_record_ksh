@@ -10,7 +10,7 @@ import pyaudiowpatch as pa
 
 from .storage import connect, write_clip
 
-CLIP_SECONDS = 3
+CLIP_SECONDS = 4.5
 
 
 def devices(audio):

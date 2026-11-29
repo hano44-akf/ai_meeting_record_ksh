@@ -8,6 +8,10 @@ from pathlib import Path
 from .keywords import update_alerts
 from .storage import connect, save_caption
 
+SAMPLE_RATE = 16000
+CONTEXT_SECONDS = 2
+MAX_JOIN_GAP = 0.15
+
 REQUIRED = ("model.bin", "tokenizer.json", "config.json")
 
 
@@ -28,17 +32,71 @@ def read_pcm(path):
         channels, rate = wav.getnchannels(), wav.getframerate()
         pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
     mono = pcm.reshape(-1, channels).mean(axis=1, dtype=np.float32) / 32768
-    if rate == 16000 or not mono.size:
+    if rate == SAMPLE_RATE or not mono.size:
         return mono
     frame = av.AudioFrame.from_ndarray(
         mono.reshape(1, -1), format="fltp", layout="mono"
     )
     frame.sample_rate = rate
-    resampler = av.AudioResampler(format="fltp", layout="mono", rate=16000)
+    resampler = av.AudioResampler(format="fltp", layout="mono", rate=SAMPLE_RATE)
     frames = resampler.resample(frame) + resampler.resample(None)
     if not frames:
         return np.empty(0, dtype=np.float32)
     return np.concatenate([item.to_ndarray().ravel() for item in frames])
+
+
+def audio_context(folder, clip, previous):
+    import numpy as np
+
+    current = read_pcm(folder / "audio" / (clip["id"] + ".wav"))
+    if previous is None:
+        return current, 0.0
+    previous_end = previous["start"] + previous["frames"] / previous["rate"]
+    if abs(clip["start"] - previous_end) > MAX_JOIN_GAP:
+        return current, 0.0
+    tail = read_pcm(folder / "audio" / (previous["id"] + ".wav"))[
+        -CONTEXT_SECONDS * SAMPLE_RATE :
+    ]
+    return np.concatenate((tail, current)), len(tail) / SAMPLE_RATE
+
+
+def current_caption(segments, prefix, length, clip_start):
+    texts, words, scores = [], [], []
+    start, end = length, 0.0
+    for segment in segments:
+        if prefix:
+            current_words = [
+                w
+                for w in segment.words or []
+                if prefix <= (w.start + w.end) / 2 < prefix + length
+            ]
+            if current_words:
+                text = "".join(w.word for w in current_words).strip()
+                lo, hi = current_words[0].start, current_words[-1].end
+            elif not segment.words and prefix <= segment.start < prefix + length:
+                text, lo, hi = segment.text.strip(), segment.start, segment.end
+            else:
+                continue
+        else:
+            current_words = segment.words or []
+            text, lo, hi = segment.text.strip(), segment.start, segment.end
+        if not text:
+            continue
+        texts.append(text)
+        scores.append(segment.avg_logprob)
+        start = min(start, max(0.0, lo - prefix))
+        end = max(end, min(length, hi - prefix))
+        for word in current_words:
+            word_start = min(length, max(0.0, word.start - prefix))
+            word_end = min(length, max(word_start, word.end - prefix))
+            words.append([clip_start + word_start, clip_start + word_end, word.word])
+    return (
+        " ".join(texts),
+        words,
+        clip_start + start,
+        clip_start + end,
+        min(scores, default=0.0),
+    )
 
 
 def run(folder, settings, mode):
@@ -87,40 +145,30 @@ def run(folder, settings, mode):
                 f"SELECT c.* FROM clips c WHERE {where} ORDER BY c.start,c.id"
             ).fetchall()
         for clip in batch:
-            audio = folder / "audio" / (clip["id"] + ".wav")
+            with connect(folder) as db:
+                previous = db.execute(
+                    "SELECT * FROM clips WHERE track=? AND start<? ORDER BY start DESC LIMIT 1",
+                    (clip["track"], clip["start"]),
+                ).fetchone()
+            audio, prefix = audio_context(folder, clip, previous)
+            length = clip["frames"] / clip["rate"]
             live = mode == "live" and state == "recording"
             review = mode in ("standard", "accurate")
             segments, _ = model.transcribe(
-                read_pcm(audio),
+                audio,
                 language=settings["language"] or None,
                 task="transcribe",
-                beam_size=4 if review else 1,
+                beam_size=4 if review else 2,
                 condition_on_previous_text=False,
                 word_timestamps=True,
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 380},
                 hotwords=", ".join(settings["terms"])[:600] or None,
             )
-            length = clip["frames"] / clip["rate"]
-            words = []
-            texts, likelihood = [], []
-            start, end = length, 0
-            for segment in segments:
-                if segment.text.strip():
-                    texts.append(segment.text.strip())
-                    likelihood.append(segment.avg_logprob)
-                    start = min(start, segment.start)
-                    end = max(end, segment.end)
-                    for word in segment.words or []:
-                        words.append(
-                            [
-                                clip["start"] + word.start,
-                                clip["start"] + word.end,
-                                word.word,
-                            ]
-                        )
             uid = clip["id"]
-            text = " ".join(texts)
+            text, words, start, end, confidence = current_caption(
+                segments, prefix, length, clip["start"]
+            )
             with connect(folder) as db:
                 if text:
                     speaker = (
@@ -130,12 +178,12 @@ def run(folder, settings, mode):
                         db,
                         uid,
                         clip,
-                        clip["start"] + max(0, start),
-                        clip["start"] + min(length, end),
+                        start,
+                        end,
                         speaker,
                         text,
                         words,
-                        min(likelihood),
+                        confidence,
                         int(review or not live),
                     )
                     row = db.execute(

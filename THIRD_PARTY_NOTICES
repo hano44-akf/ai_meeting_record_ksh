@@ -9,5 +9,6 @@
 - NumPy, MSS, RapidFuzz: 각 패키지의 라이선스 문서 참조.
 - 모델 가중치는 앱과 소스 저장소에 포함하지 않는다. 모델 준비 스크립트는 내려받은 모델의 출처, 정확한 커밋, 모델 카드 라이선스 표기, 파일 SHA-256을 manifest.json에 적는다.
 - 시험용 Whisper tiny: https://huggingface.co/Systran/faster-whisper-tiny/tree/d90ca5fe260221311c53c58e660288d3deb8d356 (모델 카드 MIT).
+- CPU 시험용 Whisper small: https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120 (모델 카드 MIT).
 - Whisper large-v3-turbo CTranslate2: https://huggingface.co/h2oai/faster-whisper-large-v3-turbo (모델 카드 MIT).
 - Nemotron 3 Diarization: https://huggingface.co/nvidia/Nemotron-3-Diarization (모델 카드 OpenMDW 1.1); 별도 NeMo Speech 실행 파일의 라이선스는 https://github.com/NVIDIA/NeMo-Speech.cpp 참조.

@@ -20,9 +20,9 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 .venv\Scripts\python.exe scripts/prepare_model.py large-v3-turbo
 ```
 
-가볍게 시험하려면 `large-v3-turbo`를 `tiny`로 바꿉니다. 출력된 모델 폴더를 대상 PC에 복사한 다음 **설정 → 음성 인식 → Whisper 모델 폴더**에서 선택하세요. 실행 중 인터넷 연결이나 계정은 필요하지 않습니다. CUDA 모드에서 라이브러리 오류가 발생하면 CPU 모드로 바꿔 다시 시도하세요. CPU 성능에 따라 실시간 자막이 늦을 수 있습니다.
+GPU 라이브러리가 없는 PC에서는 `large-v3-turbo` 대신 `small`로 시작하세요. 녹음 후 다른 모델로 다시 인식할 때도 수동 수정은 보존됩니다. 출력된 모델 폴더를 대상 PC에 복사한 다음 **설정 → 음성 인식 → Whisper 모델 폴더**에서 선택하세요. 실행 중 인터넷 연결이나 계정은 필요하지 않습니다. CUDA 모드에서 라이브러리 오류가 발생하면 CPU 모드로 바꿔 다시 시도하세요. CPU 성능에 따라 실시간 자막이 늦을 수 있습니다.
 
-자막을 얻지 못한 회의는 **기존 회의 열기 → 자막 재처리**로 다시 인식할 수 있습니다. 수동으로 수정한 발언은 재처리 후에도 보존됩니다. 한국어 중심, 영어 중심, 구간별 언어 감지 중 선택할 수 있습니다.
+자막을 얻지 못한 회의는 **기존 회의 열기 → 자막 다시 인식**로 다시 인식할 수 있습니다. 수동으로 수정한 발언은 재처리 후에도 보존됩니다. 한국어 중심, 영어 중심, 구간별 언어 감지 중 선택할 수 있습니다.
 
 종료 후 화자 분석은 [NVIDIA NeMo Speech](https://github.com/NVIDIA/NeMo-Speech.cpp/blob/main/docs/cli.md#diarize-audio)의 Windows 실행 파일과 로컬 Nemotron GGUF를 준비해 설정하면 시험할 수 있는 별도 기능입니다. 실제 모델을 연결한 대상 PC 검증은 남아 있습니다.
 
