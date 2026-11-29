@@ -30,7 +30,9 @@ CPU 성능에 따라 종료 후 Turbo 검토는 시간이 더 걸릴 수 있습�
 
 자막을 얻지 못한 회의는 **기존 회의 열기 → 자막 다시 인식**로 다시 인식할 수 있습니다. 수동으로 수정한 발언은 재처리 후에도 보존됩니다. 한국어 중심, 영어 중심, 구간별 언어 감지 중 선택할 수 있습니다.
 
-종료 후 화자 분석은 [NVIDIA NeMo Speech](https://github.com/NVIDIA/NeMo-Speech.cpp/blob/main/docs/cli.md#diarize-audio)의 Windows 실행 파일과 로컬 Nemotron GGUF를 준비해 설정하면 시험할 수 있는 별도 기능입니다. 실제 모델을 연결한 대상 PC 검증은 남아 있습니다.
+종료 후 화자 분석은 [NVIDIA NeMo Speech v0.2.0](https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.2.0)의 Windows CPU 실행 파일과 로컬 Nemotron 3 GGUF를 사용합니다. 개발 PC에서 별도로 준비한 실행 파일과 **nemotron-diar** 모델을 설정하면 종료 뒤 자동 구분할 수 있습니다. 저장한 회의는 **기존 회의 열기 → 화자 분석**으로 처리합니다. **최종 회의록** 탭과 TXT는 말이 잠시 멈춘 곳, 문장 끝과 화자 교대에 따라 줄을 나눕니다.
+
+화자 번호는 모델이 추정한 번호이며 실명을 확인하지 않습니다. 녹음 중 자막은 아직 화자 번호 없이 초안을 표시합니다.
 
 ## 진단과 개발
 

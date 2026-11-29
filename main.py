@@ -13,6 +13,15 @@ def main():
                     from meeting_recorder.speakers import run
 
                     run(Path(folder), settings)
+                    log.write(
+                        json.dumps(
+                            {
+                                "kind": "ready",
+                                "backend": "NeMo Speech · 종료 후 화자 구분 완료",
+                            }
+                        )
+                        + "\n"
+                    )
                 else:
                     from meeting_recorder.stt import run
 

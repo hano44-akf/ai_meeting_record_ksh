@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from .transcript import caption_blocks
+
 
 def stamp(seconds):
     seconds = max(0, int(seconds))
@@ -178,6 +180,18 @@ def export_track(folder, track, path):
     return [path]
 
 
+def transcript_text(folder):
+    with connect(folder) as db:
+        captures = db.execute("SELECT * FROM captures").fetchall()
+        blocks = list(caption_blocks(db, tuple(row["at"] for row in captures)))
+    lines = [(at, f"[{stamp(at)}] {speaker}\n{text}") for at, speaker, text in blocks]
+    lines.extend(
+        (r["at"], f"[{stamp(r['at'])}] 화면 캡처: captures/{r['filename']}")
+        for r in captures
+    )
+    return "\n\n".join(text for _, text in sorted(lines)) + ("\n" if lines else "")
+
+
 def export(folder, mode):
     recover(folder)
     suffix = datetime.now().strftime("%H%M%S") + "_" + uuid.uuid4().hex[:4]
@@ -188,18 +202,9 @@ def export(folder, mode):
                 raise ValueError(
                     "미처리 음성이 있습니다. 모델을 선택해 자막 재처리를 실행하세요."
                 )
-            captures = db.execute("SELECT * FROM captures").fetchall()
-        lines = [
-            (r["start"], f"[{stamp(r['start'])}] {r['speaker']}\n{r['text']}")
-            for r in list_captions(folder)
-        ]
-        lines.extend(
-            (r["at"], f"[{stamp(r['at'])}] 화면 캡처: captures/{r['filename']}")
-            for r in captures
-        )
         path = folder / f"회의록_{suffix}.txt"
         with atomic_file(path, "w", encoding="utf-8", newline="\n") as out:
-            out.write("\n\n".join(text for _, text in sorted(lines)) + "\n")
+            out.write(transcript_text(folder))
         paths.append(path)
     if mode in ("both", "wav"):
         for track in tracks(folder):

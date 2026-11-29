@@ -33,6 +33,7 @@ DEFAULTS = {
     "monitor": 0,
     "diar_exe": "",
     "diar_model": "",
+    "diar_after": True,
     "profile": "low",
     "scope": "monitor",
     "terms": [
@@ -138,6 +139,10 @@ class Settings(QDialog):
         self.fields["personal"] = personal.isChecked
         path(ai, "diar_exe", "NeMo Speech 실행 파일")
         path(ai, "diar_model", "종료 후 화자 분석용 GGUF")
+        diar_after = QCheckBox("녹음 종료 후 화자 자동 구분")
+        diar_after.setChecked(saved["diar_after"])
+        self.fields["diar_after"] = diar_after.isChecked
+        ai.addRow(diar_after)
 
         words = tab("전문용어와 키워드")
         for key, label, lines in (
