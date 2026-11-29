@@ -266,3 +266,36 @@ def test_final_transcript_splits_at_plausible_pause_without_diarization(tmp_path
             (0, "나", "첫 발언"),
             (1.5, "나", "다음 발언"),
         ]
+
+
+def test_stream_timestamps_survive_long_pauses_and_returning_speaker():
+    import numpy as np
+
+    from meeting_recorder.live_speakers import TrackStream, current_label, index_turns
+
+    class StreamAPI:
+        @staticmethod
+        def push(handle, pcm):
+            pass
+
+        @staticmethod
+        def segments(handle):
+            return [(0.2, 0.8, 1), (2, 2.7, 2), (3.7, 4.7, 1)]
+
+    stream = TrackStream(StreamAPI(), None)
+    for start in (0, 60, 120):
+        stream.append(start, np.ones(16000, dtype=np.float32))
+    result = list(stream.mapped_segments())
+    np.testing.assert_allclose(
+        result, [(0.2, 0.8, 1), (60.2, 60.9, 2), (120.1, 121, 1)]
+    )
+    index = index_turns({"output": result})
+    assert (
+        current_label(index, "output", 60.1, 61, "화자 미확정", False) == "임시 화자 2"
+    )
+    assert (
+        current_label(index, "output", 120, 121, "화자 미확정", False) == "임시 화자 1"
+    )
+    assert (
+        current_label(index, "output", 120, 121, "사용자 이름", True) == "사용자 이름"
+    )
