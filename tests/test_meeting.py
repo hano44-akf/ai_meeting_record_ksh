@@ -124,8 +124,7 @@ def test_local_worker_retries_and_retains_user_edit(tmp_path, monkeypatch):
         def transcribe(self, file, **kwargs):
             assert kwargs["word_timestamps"] and kwargs["task"] == "transcribe"
             assert kwargs["language"] == "ko"
-            with wave.open(file) as wav:
-                assert wav.getnframes() == 16000
+            assert file.shape == (16000,)
             word = SimpleNamespace(start=0.1, end=0.9, word=" BEMF")
             return [
                 SimpleNamespace(
@@ -150,3 +149,17 @@ def test_local_worker_retries_and_retains_user_edit(tmp_path, monkeypatch):
     (path,) = storage.export(root, "txt")
     assert "사용자 수정" in path.read_text(encoding="utf-8")
     assert not list(root.glob("*.wav"))
+
+
+def test_read_pcm_resamples_a_real_stereo_recording(tmp_path):
+    import numpy as np
+
+    folder = storage.create(tmp_path, False)
+    frames = 4800
+    samples = np.tile(np.array([8192, 0], dtype="<i2"), (frames, 1))
+    storage.write_clip(folder, "output", 0, 48000, 2, samples.tobytes())
+    (clip,) = (folder / "audio").glob("*.wav")
+    signal = stt.read_pcm(clip)
+    assert signal.shape == (1600,)
+    assert signal.dtype == np.float32
+    assert np.allclose(signal[100:-100], 0.125, atol=1e-4)

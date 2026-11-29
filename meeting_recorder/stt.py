@@ -2,6 +2,7 @@
 
 import os
 import time
+import wave
 from pathlib import Path
 
 from .keywords import update_alerts
@@ -14,6 +15,30 @@ def ready(model):
     return bool(model) and all(
         (Path(model) / filename).is_file() for filename in REQUIRED
     )
+
+
+def read_pcm(path):
+    """Decode our PCM WAVs without the faster-whisper/PyAV file-opening adapter."""
+    import av
+    import numpy as np
+
+    with wave.open(str(path), "rb") as wav:
+        if wav.getsampwidth() != 2:
+            raise ValueError("Expected 16-bit PCM recorded by this app.")
+        channels, rate = wav.getnchannels(), wav.getframerate()
+        pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
+    mono = pcm.reshape(-1, channels).mean(axis=1, dtype=np.float32) / 32768
+    if rate == 16000 or not mono.size:
+        return mono
+    frame = av.AudioFrame.from_ndarray(
+        mono.reshape(1, -1), format="fltp", layout="mono"
+    )
+    frame.sample_rate = rate
+    resampler = av.AudioResampler(format="fltp", layout="mono", rate=16000)
+    frames = resampler.resample(frame) + resampler.resample(None)
+    if not frames:
+        return np.empty(0, dtype=np.float32)
+    return np.concatenate([item.to_ndarray().ravel() for item in frames])
 
 
 def run(folder, settings, mode):
@@ -66,7 +91,7 @@ def run(folder, settings, mode):
             live = mode == "live" and state == "recording"
             review = mode in ("standard", "accurate")
             segments, _ = model.transcribe(
-                str(audio),
+                read_pcm(audio),
                 language=settings["language"] or None,
                 task="transcribe",
                 beam_size=4 if review else 1,
