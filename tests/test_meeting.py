@@ -198,3 +198,17 @@ def test_context_skips_pauses_and_emits_only_current_words(tmp_path):
     assert text == "cross after"
     assert [word[2] for word in words] == [" cross", " after"]
     assert np.allclose([start, end, confidence], [3.0, 3.8, -0.2])
+
+
+def test_model_selection_prefers_cuda_turbo_and_keeps_turbo_for_cpu_review(tmp_path):
+    for name in ("large-v3-turbo", "small"):
+        model = tmp_path / name
+        model.mkdir()
+        for required in stt.REQUIRED:
+            (model / required).touch()
+    auto = {"model": ""}
+    assert stt.model_path(auto, tmp_path, "cuda", "live").name == "large-v3-turbo"
+    assert stt.model_path(auto, tmp_path, "cpu", "live").name == "small"
+    assert stt.model_path(auto, tmp_path, "cpu", "accurate").name == "large-v3-turbo"
+    small = tmp_path / "small"
+    assert stt.model_path({"model": str(small)}, tmp_path, "cuda", "accurate") == small

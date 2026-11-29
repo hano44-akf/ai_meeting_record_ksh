@@ -20,7 +20,13 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 .venv\Scripts\python.exe scripts/prepare_model.py large-v3-turbo
 ```
 
-GPU 라이브러리가 없는 PC에서는 `large-v3-turbo` 대신 `small`로 시작하세요. 녹음 후 다른 모델로 다시 인식할 때도 수동 수정은 보존됩니다. 출력된 모델 폴더를 대상 PC에 복사한 다음 **설정 → 음성 인식 → Whisper 모델 폴더**에서 선택하세요. 실행 중 인터넷 연결이나 계정은 필요하지 않습니다. CUDA 모드에서 라이브러리 오류가 발생하면 CPU 모드로 바꿔 다시 시도하세요. CPU 성능에 따라 실시간 자막이 늦을 수 있습니다.
+모델 폴더를 비워 두고 연산 장치를 **자동 · GPU 우선**으로 선택하면, CUDA가 작동할 때 로컬 `large-v3-turbo`를 실시간과 최종본에 사용합니다. CUDA를 사용할 수 없으면 `small`로 초안을 만들고, 두 모델이 모두 준비되어 있으면 녹음 종료 후 `large-v3-turbo`로 전체를 다시 인식합니다. 녹음 후 다른 모델로 다시 인식할 때도 수동 수정은 보존됩니다. 출력된 모델 폴더를 대상 PC에 복사한 다음 **설정 → 음성 인식 → Whisper 모델 폴더**에서 선택하세요. 실행 중 인터넷 연결이나 계정은 필요하지 않습니다. CUDA에는 NVIDIA cuBLAS 12와 cuDNN 9가 필요합니다. Windows의 앱 전용 라이브러리를 준비하려면 인터넷이 되는 개발 PC에서 아래 명령을 실행해 `.local-runtime/nvidia` 폴더를 배포 앱 옆 `runtime/nvidia`로 복사하세요. 앱이 실행 중에 내려받는 파일은 없습니다.
+
+```powershell
+python -m uv pip install --target .local-runtime --no-deps nvidia-cublas-cu12==12.6.4.1 nvidia-cudnn-cu12==9.6.0.74
+```
+
+CPU 성능에 따라 종료 후 Turbo 검토는 시간이 더 걸릴 수 있습니다.
 
 자막을 얻지 못한 회의는 **기존 회의 열기 → 자막 다시 인식**로 다시 인식할 수 있습니다. 수동으로 수정한 발언은 재처리 후에도 보존됩니다. 한국어 중심, 영어 중심, 구간별 언어 감지 중 선택할 수 있습니다.
 
