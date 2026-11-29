@@ -7,8 +7,14 @@ from pathlib import Path
 
 MODEL_IDS = {
     "tiny": ("Systran/faster-whisper-tiny", "d90ca5fe260221311c53c58e660288d3deb8d356"),
-    "small": ("Systran/faster-whisper-small", None),
-    "large-v3-turbo": ("h2oai/faster-whisper-large-v3-turbo", None),
+    "small": (
+        "Systran/faster-whisper-small",
+        "536b0662742c02347bc0e980a01041f333bce120",
+    ),
+    "large-v3-turbo": (
+        "h2oai/faster-whisper-large-v3-turbo",
+        "0d50161d23807098c6b7ed53bbb70c7ce02702b9",
+    ),
 }
 
 

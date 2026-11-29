@@ -163,3 +163,38 @@ def test_read_pcm_resamples_a_real_stereo_recording(tmp_path):
     assert signal.shape == (1600,)
     assert signal.dtype == np.float32
     assert np.allclose(signal[100:-100], 0.125, atol=1e-4)
+
+
+def test_context_skips_pauses_and_emits_only_current_words(tmp_path):
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    folder = storage.create(tmp_path, True)
+    audio = bytes(3 * stt.SAMPLE_RATE * 2)
+    for at in (0, 3, 8):
+        storage.write_clip(folder, "mic", at, stt.SAMPLE_RATE, 1, audio)
+    with storage.connect(folder) as db:
+        first, second, after_pause = db.execute(
+            "SELECT * FROM clips ORDER BY start"
+        ).fetchall()
+    signal, prefix = stt.audio_context(folder, second, first)
+    assert prefix == 2
+    assert signal.shape == (5 * stt.SAMPLE_RATE,)
+    signal, gap_prefix = stt.audio_context(folder, after_pause, second)
+    assert gap_prefix == 0
+    assert signal.shape == (3 * stt.SAMPLE_RATE,)
+    just_before = SimpleNamespace(word=" before", start=1.6, end=1.9)
+    crossing = SimpleNamespace(word=" cross", start=1.95, end=2.3)
+    after = SimpleNamespace(word=" after", start=2.4, end=2.8)
+    segment = SimpleNamespace(
+        text="before cross after",
+        words=[just_before, crossing, after],
+        avg_logprob=-0.2,
+    )
+    text, words, start, end, confidence = stt.current_caption(
+        [segment], prefix, 3.0, 3.0
+    )
+    assert text == "cross after"
+    assert [word[2] for word in words] == [" cross", " after"]
+    assert np.allclose([start, end, confidence], [3.0, 3.8, -0.2])
