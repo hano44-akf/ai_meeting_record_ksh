@@ -299,3 +299,22 @@ def test_stream_timestamps_survive_long_pauses_and_returning_speaker():
     assert (
         current_label(index, "output", 120, 121, "사용자 이름", True) == "사용자 이름"
     )
+
+
+def test_diarization_paths_move_with_portable_folder(tmp_path):
+    from meeting_recorder.speakers import diarization_paths
+
+    app = tmp_path / "다른 컴퓨터" / "app"
+    exe = app / "runtime" / "nemo" / "bin" / "nemo-speech.exe"
+    model = app / "models" / "nemotron" / "Nemotron-3-Diarization.q8_0.gguf"
+    for path in (exe, model):
+        path.parent.mkdir(parents=True)
+        path.touch()
+    stale = str(tmp_path / "previous-PC" / "old.gguf")
+    found = diarization_paths(app, {"diar_exe": "", "diar_model": stale})
+    assert found == {"diar_exe": str(exe), "diar_model": str(model)}
+    custom = tmp_path / "custom.gguf"
+    custom.touch()
+    assert diarization_paths(app, {"diar_model": str(custom)})["diar_model"] == str(
+        custom
+    )

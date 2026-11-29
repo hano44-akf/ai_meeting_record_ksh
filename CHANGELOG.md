@@ -1,5 +1,6 @@
 # 변경 이력
 
+- 0.1.6. 다른 PC에서 로컬 Whisper 및 Nemotron을 자동으로 찾는 Windows x64 휴대용 패키지를 추가.
 - 0.1.5. Nemotron의 스트리밍 상태를 유지해 녹음 중 임시 화자 번호를 표시한다.
 - 0.1.4. 종료 후 Nemotron 3 화자 구분과 문장·쉼·화자에 맞춘 최종 회의록 미리 보기 및 TXT.
 - 0.1.3. 로컬 NVIDIA 라이브러리로 Whisper large-v3-turbo의 GPU 실시간 자막과 최종본을 지원하며, CPU에서는 small 초안 뒤 Turbo로 재검토할 수 있다.

@@ -138,8 +138,8 @@ class Settings(QDialog):
         personal.setChecked(saved["personal"])
         ai.addRow(personal)
         self.fields["personal"] = personal.isChecked
-        path(ai, "diar_exe", "NeMo Speech 실행 파일")
-        path(ai, "diar_model", "종료 후 화자 분석용 GGUF")
+        path(ai, "diar_exe", "NeMo 실행 파일 (비워 두면 자동)")
+        path(ai, "diar_model", "Nemotron GGUF (비워 두면 자동)")
         diar_after = QCheckBox("녹음 종료 후 화자 자동 구분")
         diar_after.setChecked(saved["diar_after"])
         self.fields["diar_after"] = diar_after.isChecked
